@@ -155,6 +155,7 @@ func Parse(path string) (*Config, error) {
 		switch host {
 		case "404":
 			config.Special404 = proxyDest
+			config.Special404Tls = tls
 		case "504":
 			config.Special504 = proxyDest
 		default:

@@ -71,7 +71,7 @@ func main() {
 		os.Exit(0)
 	}
 
-	certs := make(map[string]config.TlsConfig)
+	hasTLS := cfg.Special404Tls != nil
 
 	for _, mp := range cfg.Mappings {
 		src := mp.First
@@ -80,7 +80,7 @@ func main() {
 		l.Printf("Proxying %s to %s\n", src, dst)
 
 		if src.Tls != nil {
-			certs[src.Host] = *src.Tls
+			hasTLS = true
 			l.Printf(" -- with TLS %s\n", src.Tls)
 		}
 	}
@@ -107,7 +107,7 @@ func main() {
 		}
 	}()
 
-	if len(certs) > 0 {
+	if hasTLS {
 		https_port := os.Getenv("HTTPS_PORT")
 		if https_port == "" {
 			https_port = "443"
@@ -115,32 +115,7 @@ func main() {
 		l.Printf("Listening on HTTPS port %s\n", https_port)
 
 		tlsConfig := &tls.Config{
-			GetCertificate: func(clientHello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-				host := clientHello.ServerName
-
-				for _, mp := range cfg.Mappings {
-					src := mp.First
-					if proxy.ProxySourceMatchesHost(src, host) && src.Tls != nil {
-						cert, err := tls.LoadX509KeyPair(src.Tls.Cert, src.Tls.Key)
-						if err != nil {
-							l.Printf("Error loading cert for %s: %v", host, err)
-							return nil, err
-						}
-						return &cert, nil
-					}
-				}
-
-				if tlsConf, ok := certs["404"]; ok {
-					cert, err := tls.LoadX509KeyPair(tlsConf.Cert, tlsConf.Key)
-					if err != nil {
-						l.Printf("Error loading cert for 404: %v", err)
-						return nil, err
-					}
-					return &cert, nil
-				}
-				l.Printf("No certificate found for host %s", host)
-				return nil, nil
-			},
+			GetCertificate: certificateSelector(cfg, l),
 		}
 
 		httpsServer := &http.Server{
@@ -155,4 +130,33 @@ func main() {
 	}
 
 	select {}
+}
+
+func certificateSelector(cfg *config.Config, l *log.Logger) func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+	return func(clientHello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		host := clientHello.ServerName
+		for _, mp := range cfg.Mappings {
+			src := mp.First
+			if proxy.ProxySourceMatchesHost(src, host) && src.Tls != nil {
+				cert, err := tls.LoadX509KeyPair(src.Tls.Cert, src.Tls.Key)
+				if err != nil {
+					l.Printf("Error loading cert for %s: %v", host, err)
+					return nil, err
+				}
+				return &cert, nil
+			}
+		}
+		if cfg.Special404Tls != nil {
+			cert, err := tls.LoadX509KeyPair(cfg.Special404Tls.Cert, cfg.Special404Tls.Key)
+			if err != nil {
+				l.Printf("Error loading cert for 404: %v", err)
+				return nil, err
+			}
+			if cert.Leaf.VerifyHostname(host) == nil {
+				return &cert, nil
+			}
+		}
+		l.Printf("No certificate found for host %s", host)
+		return nil, nil
+	}
 }

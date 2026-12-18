@@ -17,9 +17,10 @@ func (p Pair[T, V]) String() string {
 }
 
 type Config struct {
-	Mappings   []Pair[*ProxySource, *ProxyDest]
-	Special404 *ProxyDest
-	Special504 *ProxyDest
+	Mappings      []Pair[*ProxySource, *ProxyDest]
+	Special404    *ProxyDest
+	Special404Tls *TlsConfig
+	Special504    *ProxyDest
 }
 
 type TlsConfig struct {
